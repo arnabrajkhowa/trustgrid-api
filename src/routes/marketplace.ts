@@ -30,3 +30,23 @@ marketplaceRouter.get('/', async (req, res) => {
     })),
   });
 });
+
+marketplaceRouter.get('/:id', async (req, res) => {
+  const company = await prisma.company.findFirst({
+    where: { id: req.params.id, isSeedListing: true },
+  });
+
+  if (!company) {
+    return res.status(404).json({ error: 'not_found' });
+  }
+
+  res.status(200).json({
+    id: company.id,
+    legalNameDraft: company.legalNameDraft,
+    primaryCategory: company.primaryCategory,
+    location: company.location,
+    trustScore: company.trustScore,
+    verifiedBadge: company.trustScore !== null && company.trustScore >= 70,
+    description: company.description,
+  });
+});
