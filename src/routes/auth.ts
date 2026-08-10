@@ -99,3 +99,22 @@ authRouter.post('/register/role', async (req, res) => {
 
   res.status(200).json({ companyId: company.id, status: 'complete' });
 });
+
+authRouter.get('/register/resume', async (req, res) => {
+  const email = req.query.email as string | undefined;
+  if (!email) {
+    return res.status(400).json({ error: 'email_required' });
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    return res.status(200).json({ hasDraft: false });
+  }
+
+  const draft = await prisma.registrationDraft.findUnique({ where: { userId: user.id } });
+  if (!draft) {
+    return res.status(200).json({ hasDraft: false });
+  }
+
+  res.status(200).json({ hasDraft: true, userId: user.id, currentStep: draft.currentStep, payload: draft.payload });
+});
