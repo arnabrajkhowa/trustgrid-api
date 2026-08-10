@@ -1,0 +1,66 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  phone        String?
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  companies    Company[]
+  draft        RegistrationDraft?
+}
+
+enum CompanyRole {
+  VENDOR
+  BUYER
+  BOTH
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+}
+
+model Company {
+  id                 String              @id @default(uuid())
+  ownerUserId        String
+  owner              User                @relation(fields: [ownerUserId], references: [id])
+  legalNameDraft     String?
+  description        String?
+  role               CompanyRole?
+  primaryCategory    String?
+  location           String?
+  verificationStatus VerificationStatus  @default(UNVERIFIED)
+  trustScore         Float?
+  isSeedListing      Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+}
+
+model RegistrationDraft {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id])
+  currentStep   String
+  emailVerified Boolean  @default(false)
+  payload       Json
+  updatedAt     DateTime @updatedAt
+}
+
+model OtpCode {
+  id        String   @id @default(uuid())
+  key       String
+  purpose   String
+  codeHash  String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([key, purpose])
+}
