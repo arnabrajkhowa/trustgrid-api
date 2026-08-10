@@ -138,6 +138,45 @@ authRouter.post('/login', async (req, res) => {
   });
 });
 
+authRouter.post('/password/forgot', async (req, res) => {
+  const { email } = req.body as { email?: string };
+  if (!email) {
+    return res.status(400).json({ error: 'email_required' });
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    // Same response shape either way — don't leak which emails are registered.
+    return res.status(200).json({ sent: true });
+  }
+
+  const code = await generateAndStoreOtp(email, 'reset_password');
+
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`[DEV-ONLY] Password reset OTP for ${email}: ${code}`);
+    return res.status(200).json({ sent: true, devCode: code });
+  }
+
+  res.status(200).json({ sent: true });
+});
+
+authRouter.post('/password/reset', async (req, res) => {
+  const { email, code, newPassword } = req.body as { email?: string; code?: string; newPassword?: string };
+  if (!email || !code || !newPassword) {
+    return res.status(400).json({ reset: false, reason: 'missing_fields' });
+  }
+
+  const result = await verifyStoredOtp(email, 'reset_password', code);
+  if (!result.ok) {
+    return res.status(400).json({ reset: false, reason: result.reason });
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+  await prisma.user.update({ where: { email }, data: { passwordHash } });
+
+  res.status(200).json({ reset: true });
+});
+
 authRouter.post('/refresh', async (req, res) => {
   const { refreshToken } = req.body as { refreshToken?: string };
   if (!refreshToken) {
