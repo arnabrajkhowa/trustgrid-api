@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../db/prisma';
 import { hashPassword } from '../utils/password';
+import { generateAndStoreOtp, verifyStoredOtp } from '../utils/otp';
 
 export const authRouter = Router();
 
@@ -35,4 +36,45 @@ authRouter.post('/register/start', async (req, res) => {
   });
 
   res.status(201).json({ userId: user.id, currentStep: 'otp' });
+});
+
+authRouter.post('/otp/send', async (req, res) => {
+  const { key, purpose } = req.body as { key?: string; purpose?: string };
+  if (!key || !purpose) {
+    return res.status(400).json({ error: 'key_and_purpose_required' });
+  }
+
+  const code = await generateAndStoreOtp(key, purpose);
+
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`[DEV-ONLY] OTP for ${key} (${purpose}): ${code}`);
+    return res.status(200).json({ sent: true, devCode: code });
+  }
+
+  // Real SMS/email dispatch is a Phase 6 vendor integration — not built here.
+  res.status(200).json({ sent: true });
+});
+
+authRouter.post('/otp/verify', async (req, res) => {
+  const { key, purpose, code } = req.body as { key?: string; purpose?: string; code?: string };
+  if (!key || !purpose || !code) {
+    return res.status(400).json({ error: 'key_purpose_and_code_required' });
+  }
+
+  const result = await verifyStoredOtp(key, purpose, code);
+  if (!result.ok) {
+    return res.status(400).json({ verified: false, reason: result.reason });
+  }
+
+  if (purpose === 'register_email') {
+    const user = await prisma.user.findUnique({ where: { email: key } });
+    if (user) {
+      await prisma.registrationDraft.update({
+        where: { userId: user.id },
+        data: { emailVerified: true, currentStep: 'role' },
+      });
+    }
+  }
+
+  res.status(200).json({ verified: true });
 });
