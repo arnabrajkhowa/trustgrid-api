@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { prisma } from '../db/prisma';
-import { hashPassword } from '../utils/password';
+import { hashPassword, verifyPassword } from '../utils/password';
 import { generateAndStoreOtp, verifyStoredOtp } from '../utils/otp';
+import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/tokens';
 
 export const authRouter = Router();
 
@@ -117,4 +118,39 @@ authRouter.get('/register/resume', async (req, res) => {
   }
 
   res.status(200).json({ hasDraft: true, userId: user.id, currentStep: draft.currentStep, payload: draft.payload });
+});
+
+authRouter.post('/login', async (req, res) => {
+  const { email, password } = req.body as { email?: string; password?: string };
+  if (!email || !password) {
+    return res.status(400).json({ error: 'email_and_password_required' });
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    return res.status(401).json({ error: 'invalid_credentials' });
+  }
+
+  res.status(200).json({
+    accessToken: signAccessToken(user.id),
+    refreshToken: signRefreshToken(user.id),
+    userId: user.id,
+  });
+});
+
+authRouter.post('/refresh', async (req, res) => {
+  const { refreshToken } = req.body as { refreshToken?: string };
+  if (!refreshToken) {
+    return res.status(400).json({ error: 'refreshToken_required' });
+  }
+
+  try {
+    const { userId } = verifyRefreshToken(refreshToken);
+    res.status(200).json({
+      accessToken: signAccessToken(userId),
+      refreshToken: signRefreshToken(userId),
+    });
+  } catch {
+    res.status(401).json({ error: 'invalid_refresh_token' });
+  }
 });
