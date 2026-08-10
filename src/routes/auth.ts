@@ -78,3 +78,24 @@ authRouter.post('/otp/verify', async (req, res) => {
 
   res.status(200).json({ verified: true });
 });
+
+authRouter.post('/register/role', async (req, res) => {
+  const { userId, role } = req.body as { userId?: string; role?: 'VENDOR' | 'BUYER' | 'BOTH' };
+  if (!userId || !role) {
+    return res.status(400).json({ error: 'userId_and_role_required' });
+  }
+
+  const draft = await prisma.registrationDraft.findUnique({ where: { userId } });
+  if (!draft) {
+    return res.status(404).json({ error: 'user_not_found' });
+  }
+  if (!draft.emailVerified) {
+    return res.status(400).json({ error: 'email_not_verified' });
+  }
+
+  const company = await prisma.company.findFirstOrThrow({ where: { ownerUserId: userId } });
+  await prisma.company.update({ where: { id: company.id }, data: { role } });
+  await prisma.registrationDraft.delete({ where: { userId } });
+
+  res.status(200).json({ companyId: company.id, status: 'complete' });
+});
