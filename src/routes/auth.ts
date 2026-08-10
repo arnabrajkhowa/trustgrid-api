@@ -2,7 +2,13 @@ import { Router } from 'express';
 import { prisma } from '../db/prisma';
 import { hashPassword, verifyPassword } from '../utils/password';
 import { generateAndStoreOtp, verifyStoredOtp } from '../utils/otp';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/tokens';
+import {
+  signAccessToken,
+  signRefreshToken,
+  signRegistrationToken,
+  verifyRefreshToken,
+  verifyRegistrationToken,
+} from '../utils/tokens';
 
 export const authRouter = Router();
 
@@ -74,6 +80,13 @@ authRouter.post('/otp/verify', async (req, res) => {
         where: { userId: user.id },
         data: { emailVerified: true, currentStep: 'role' },
       });
+      // Proof of email ownership, valid for the rest of the registration session.
+      // POST /register/role requires this instead of trusting a userId in the body —
+      // otherwise anyone who learns a userId (e.g. via GET /register/resume) could
+      // set another user's role. Resuming at the role step (possibly on a new
+      // device) goes through this same otp/send -> otp/verify path to mint a fresh
+      // token, so it never bypasses the check.
+      return res.status(200).json({ verified: true, registrationToken: signRegistrationToken(user.id) });
     }
   }
 
@@ -81,9 +94,22 @@ authRouter.post('/otp/verify', async (req, res) => {
 });
 
 authRouter.post('/register/role', async (req, res) => {
-  const { userId, role } = req.body as { userId?: string; role?: 'VENDOR' | 'BUYER' | 'BOTH' };
-  if (!userId || !role) {
-    return res.status(400).json({ error: 'userId_and_role_required' });
+  const { role } = req.body as { role?: 'VENDOR' | 'BUYER' | 'BOTH' };
+  if (!role) {
+    return res.status(400).json({ error: 'role_required' });
+  }
+
+  const authHeader = req.header('authorization');
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice('Bearer '.length) : undefined;
+  if (!token) {
+    return res.status(401).json({ error: 'missing_registration_token' });
+  }
+
+  let userId: string;
+  try {
+    ({ userId } = verifyRegistrationToken(token));
+  } catch {
+    return res.status(401).json({ error: 'invalid_registration_token' });
   }
 
   const draft = await prisma.registrationDraft.findUnique({ where: { userId } });
