@@ -64,6 +64,9 @@ model Company {
   documents          Document[]
   portfolioLinks     PortfolioLink[]
   trustScoreEvents   TrustScoreEvent[]
+  buyerProjects      Project[]           @relation("BuyerProjects")
+  vendorProjects     Project[]           @relation("VendorProjects")
+  savedVendors       SavedVendor[]
 
   @@index([ownerUserId])
 }
@@ -162,4 +165,63 @@ model OtpCode {
   createdAt DateTime @default(now())
 
   @@index([key, purpose])
+}
+
+enum ProjectOrigin {
+  TARGETED
+  OPEN_POST
+}
+
+enum ProjectStage {
+  REQUESTED
+  DECLINED
+  NEGOTIATING
+  CONTRACT
+}
+
+model Project {
+  id              String           @id @default(uuid())
+  buyerCompanyId  String
+  buyerCompany    Company          @relation("BuyerProjects", fields: [buyerCompanyId], references: [id])
+  vendorCompanyId String?
+  vendorCompany   Company?         @relation("VendorProjects", fields: [vendorCompanyId], references: [id])
+  origin          ProjectOrigin
+  stage           ProjectStage     @default(REQUESTED)
+  category        String
+  quantity        String
+  budgetRange     String
+  timeline        String
+  notes           String?
+  declineReason   String?
+  agreedAmount    String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  messages        ProjectMessage[]
+
+  @@index([buyerCompanyId])
+  @@index([vendorCompanyId])
+}
+
+model ProjectMessage {
+  id              String   @id @default(uuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id])
+  senderCompanyId String
+  body            String
+  isOffer         Boolean  @default(false)
+  amount          String?
+  createdAt       DateTime @default(now())
+
+  @@index([projectId])
+}
+
+model SavedVendor {
+  id              String   @id @default(uuid())
+  buyerCompanyId  String
+  buyerCompany    Company  @relation(fields: [buyerCompanyId], references: [id])
+  vendorCompanyId String
+  createdAt       DateTime @default(now())
+
+  @@unique([buyerCompanyId, vendorCompanyId])
+  @@index([buyerCompanyId])
 }
