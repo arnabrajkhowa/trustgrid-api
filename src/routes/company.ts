@@ -2,7 +2,8 @@ import { Request, Router } from 'express';
 import { Company, DocumentType } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import { requireAuth } from '../middleware/requireAuth';
-import { scheduleVerificationDecision } from '../services/verificationDecision';
+import { scheduleVerificationDecision, PILLAR_WEIGHTS } from '../services/verificationDecision';
+import { bandForCompany } from '../services/trustScoreBands';
 
 export const companyRouter = Router();
 
@@ -321,4 +322,55 @@ companyRouter.post('/documents/submit', requireAuth, async (req: Request & { use
   await scheduleVerificationDecision(company.id);
 
   res.status(200).json({ verificationStatus: 'PENDING' });
+});
+
+function pillarNote(name: string, value: number | null): string {
+  const v = value ?? 0;
+  if (name === 'Identity & regulatory verification') {
+    return v >= 100 ? 'All identity documents verified.' : 'Upload and verify GST, PAN, MCA, and EPFO documents to raise this score.';
+  }
+  if (name === 'Financial health') {
+    return v >= 100 ? 'Bank account and financial documents verified.' : 'Verify your bank account and upload financial statements to raise this score.';
+  }
+  if (name === 'Operational capability') {
+    return v >= 100 ? 'Company profile is fully complete.' : 'Complete your company profile (description, links, directors, portfolio) to raise this score.';
+  }
+  if (name === 'Track record') {
+    return 'Reflects completed projects and on-time delivery — updates automatically as you complete work.';
+  }
+  return 'Reflects certification and compliance monitoring status.';
+}
+
+companyRouter.get('/trust-score', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const company = await prisma.company.findFirst({ where: { ownerUserId: req.userId } });
+  if (!company) return res.status(404).json({ error: 'company_not_found' });
+
+  const { band, label, bg, fg } = bandForCompany({ verificationStatus: company.verificationStatus, trustScore: company.trustScore });
+
+  const pillarDefs = [
+    { name: 'Identity & regulatory verification', weight: PILLAR_WEIGHTS.identity, value: company.identityScore },
+    { name: 'Financial health', weight: PILLAR_WEIGHTS.financial, value: company.financialScore },
+    { name: 'Operational capability', weight: PILLAR_WEIGHTS.operational, value: company.operationalScore },
+    { name: 'Track record', weight: PILLAR_WEIGHTS.trackRecord, value: company.trackRecordScore },
+    { name: 'Compliance & risk', weight: PILLAR_WEIGHTS.compliance, value: company.complianceScore },
+  ];
+
+  res.status(200).json({
+    mainScore: company.trustScore,
+    mainBand: band,
+    mainBandLabel: label,
+    mainBandBg: bg,
+    mainBandFg: fg,
+    pillars: pillarDefs.map((p) => ({
+      name: p.name,
+      weight: `${Math.round(p.weight * 100)}%`,
+      pct: `${Math.round(p.value ?? 0)}%`,
+      value: `${Math.round(p.value ?? 0)}`,
+      note: pillarNote(p.name, p.value),
+    })),
+  });
 });

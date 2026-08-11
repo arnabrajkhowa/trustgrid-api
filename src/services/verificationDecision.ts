@@ -24,7 +24,9 @@ export function decideVerification(rng: () => number = Math.random): Decision {
   return { approved: false, rejectedDocumentType: type, reason: REJECTION_REASON[type] ?? '' };
 }
 
-const PILLAR_WEIGHTS = { identity: 0.25, financial: 0.20, operational: 0.20, trackRecord: 0.25, compliance: 0.10 };
+// Exported so consumers displaying the weight breakdown (e.g. GET /company/trust-score)
+// derive it from this single source of truth rather than duplicating the percentages.
+export const PILLAR_WEIGHTS = { identity: 0.25, financial: 0.20, operational: 0.20, trackRecord: 0.25, compliance: 0.10 };
 
 export async function applyVerificationDecision(companyId: string, rng: () => number = Math.random): Promise<void> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, include: { documents: true, directors: true, companyLinks: true, portfolioLinks: true } });
