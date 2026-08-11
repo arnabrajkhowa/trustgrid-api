@@ -84,4 +84,40 @@ describe('Profile sub-resource endpoints', () => {
 
     expect(res.status).toBe(404);
   });
+
+  it('returns 404 when deleting a company link belonging to a different company', async () => {
+    const owner = await setup('sub-link-owner@example.com');
+    const attacker = await setup('sub-link-attacker@example.com');
+
+    const link = await prisma.companyLink.create({
+      data: { companyId: owner.company.id, url: 'https://linkedin.com/company/owner' },
+    });
+
+    const res = await request(app)
+      .delete(`/company/links/${link.id}`)
+      .set('Authorization', `Bearer ${attacker.token}`);
+
+    expect(res.status).toBe(404);
+
+    const stillExists = await prisma.companyLink.findUnique({ where: { id: link.id } });
+    expect(stillExists).not.toBeNull();
+  });
+
+  it('returns 404 when deleting a portfolio link belonging to a different company', async () => {
+    const owner = await setup('sub-portfolio-owner@example.com');
+    const attacker = await setup('sub-portfolio-attacker@example.com');
+
+    const link = await prisma.portfolioLink.create({
+      data: { companyId: owner.company.id, label: 'Owner case study', url: 'https://example.com/owner-case' },
+    });
+
+    const res = await request(app)
+      .delete(`/company/portfolio-links/${link.id}`)
+      .set('Authorization', `Bearer ${attacker.token}`);
+
+    expect(res.status).toBe(404);
+
+    const stillExists = await prisma.portfolioLink.findUnique({ where: { id: link.id } });
+    expect(stillExists).not.toBeNull();
+  });
 });
