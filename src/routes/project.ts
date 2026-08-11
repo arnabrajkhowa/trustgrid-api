@@ -1,0 +1,80 @@
+import { Request, Router } from 'express';
+import { prisma } from '../db/prisma';
+import { requireAuth } from '../middleware/requireAuth';
+
+export const projectRouter = Router();
+
+const COMPANY_SELECT = { id: true, legalName: true, legalNameDraft: true } as const;
+
+async function getOwnCompanyId(userId: string): Promise<string | null> {
+  const company = await prisma.company.findFirst({ where: { ownerUserId: userId } });
+  return company?.id ?? null;
+}
+
+projectRouter.post('/', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const { vendorCompanyId, category, quantity, budgetRange, timeline, notes } = req.body as {
+    vendorCompanyId?: string; category?: string; quantity?: string; budgetRange?: string; timeline?: string; notes?: string;
+  };
+
+  if (!category || !quantity || !budgetRange || !timeline) {
+    return res.status(400).json({ error: 'missing_required_fields' });
+  }
+
+  const buyerCompanyId = await getOwnCompanyId(req.userId);
+  if (!buyerCompanyId) return res.status(404).json({ error: 'company_not_found' });
+
+  if (vendorCompanyId === buyerCompanyId) {
+    return res.status(400).json({ error: 'cannot_target_own_company' });
+  }
+
+  if (vendorCompanyId) {
+    const vendor = await prisma.company.findUnique({ where: { id: vendorCompanyId } });
+    if (!vendor) return res.status(404).json({ error: 'vendor_not_found' });
+  }
+
+  const project = await prisma.project.create({
+    data: {
+      buyerCompanyId,
+      vendorCompanyId: vendorCompanyId ?? null,
+      origin: vendorCompanyId ? 'TARGETED' : 'OPEN_POST',
+      stage: 'REQUESTED',
+      category,
+      quantity,
+      budgetRange,
+      timeline,
+      notes: notes ?? null,
+    },
+    include: { buyerCompany: { select: COMPANY_SELECT }, vendorCompany: { select: COMPANY_SELECT } },
+  });
+
+  res.status(201).json(project);
+});
+
+projectRouter.get('/', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const companyId = await getOwnCompanyId(req.userId);
+  if (!companyId) return res.status(404).json({ error: 'company_not_found' });
+
+  const { as, view } = req.query as { as?: string; view?: string };
+
+  const where =
+    as === 'vendor'
+      ? { vendorCompanyId: companyId }
+      : view === 'received'
+        ? { buyerCompanyId: companyId, origin: 'OPEN_POST' as const, vendorCompanyId: { not: null } }
+        : {
+            buyerCompanyId: companyId,
+            OR: [{ origin: 'TARGETED' as const }, { origin: 'OPEN_POST' as const, vendorCompanyId: null }],
+          };
+
+  const projects = await prisma.project.findMany({
+    where,
+    include: { buyerCompany: { select: COMPANY_SELECT }, vendorCompany: { select: COMPANY_SELECT } },
+    orderBy: { updatedAt: 'desc' },
+  });
+
+  res.status(200).json({ projects });
+});

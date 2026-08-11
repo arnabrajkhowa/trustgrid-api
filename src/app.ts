@@ -2,6 +2,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import { authRouter } from './routes/auth';
 import { marketplaceRouter } from './routes/marketplace';
 import { companyRouter } from './routes/company';
+import { projectRouter } from './routes/project';
 
 export const app = express();
 // Document uploads are base64-encoded phone-camera photos, which routinely run
@@ -16,6 +17,7 @@ app.get('/health', (_req, res) => {
 app.use('/auth', authRouter);
 app.use('/marketplace', marketplaceRouter);
 app.use('/company', companyRouter);
+app.use('/projects', projectRouter);
 
 // Terminal error handler. Express 5 forwards rejected async handlers here, so
 // without it a malformed request (or an unexpected throw) returns an HTML error
