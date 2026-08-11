@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn src/server.ts",
-    "test": "DATABASE_URL=postgresql://postgres:postgres@localhost:5432/trustgrid_test jest --runInBand",
+    "test": "DATABASE_URL=postgresql://postgres:postgres@localhost:5432/trustgrid_test VERIFICATION_DECISION_DELAY_MS=50 jest --runInBand",
     "build": "tsc",
     "start": "node dist/server.js"
   },
