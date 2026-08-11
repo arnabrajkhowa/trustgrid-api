@@ -1,6 +1,7 @@
-import { Router } from 'express';
+import { Router, Request } from 'express';
 import { prisma } from '../db/prisma';
 import { bandForCompany } from '../services/trustScoreBands';
+import { requireAuth } from '../middleware/requireAuth';
 
 export const marketplaceRouter = Router();
 
@@ -72,4 +73,35 @@ marketplaceRouter.get('/:id', async (req, res) => {
     bandFg: b.fg,
     description: company.description,
   });
+});
+
+async function getOwnCompanyId(userId: string): Promise<string | null> {
+  const company = await prisma.company.findFirst({ where: { ownerUserId: userId } });
+  return company?.id ?? null;
+}
+
+marketplaceRouter.post('/:id/save', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const buyerCompanyId = await getOwnCompanyId(req.userId);
+  if (!buyerCompanyId) return res.status(404).json({ error: 'company_not_found' });
+
+  await prisma.savedVendor.upsert({
+    where: { buyerCompanyId_vendorCompanyId: { buyerCompanyId, vendorCompanyId: req.params.id } },
+    create: { buyerCompanyId, vendorCompanyId: req.params.id },
+    update: {},
+  });
+
+  res.status(200).json({ saved: true });
+});
+
+marketplaceRouter.delete('/:id/save', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const buyerCompanyId = await getOwnCompanyId(req.userId);
+  if (buyerCompanyId) {
+    await prisma.savedVendor.deleteMany({ where: { buyerCompanyId, vendorCompanyId: req.params.id } });
+  }
+
+  res.status(204).send();
 });
