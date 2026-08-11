@@ -194,14 +194,21 @@ companyRouter.post('/documents', requireAuth, async (req: Request & { userId?: s
   const documentType = type as DocumentType;
 
   let document;
-  if (documentType === 'EXTRA') {
-    if (!name) {
+  if (documentType === 'EXTRA' || documentType === 'PORTFOLIO_PHOTO') {
+    if (documentType === 'EXTRA' && !name) {
       return res.status(400).json({ error: 'name_required_for_extra' });
     }
-    // EXTRA always creates a new row — multiple arbitrary extra documents are allowed,
+    // EXTRA and PORTFOLIO_PHOTO always create a new row — both are multi-instance
+    // types (arbitrary extra documents, and a multi-tile portfolio photo grid),
     // unlike the single-slot-per-type replace/re-upload behavior below.
     document = await prisma.document.create({
-      data: { companyId: company.id, type: documentType, name, status: 'UPLOADED', imageBase64 },
+      data: {
+        companyId: company.id,
+        type: documentType,
+        status: 'UPLOADED',
+        imageBase64,
+        ...(name !== undefined ? { name } : {}),
+      },
     });
   } else {
     const existing = await prisma.document.findFirst({ where: { companyId: company.id, type: documentType } });

@@ -84,4 +84,20 @@ describe('POST /company/documents', () => {
     const docs = await prisma.document.findMany({ where: { type: 'EXTRA' } });
     expect(docs).toHaveLength(2);
   });
+
+  it('creates a new row each time for PORTFOLIO_PHOTO documents rather than replacing', async () => {
+    const { token } = await setup('doc-portfolio-photo@example.com');
+
+    await request(app)
+      .post('/company/documents')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ type: 'PORTFOLIO_PHOTO', imageBase64: 'YQ==' });
+    await request(app)
+      .post('/company/documents')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ type: 'PORTFOLIO_PHOTO', imageBase64: 'Yg==' });
+
+    const docs = await prisma.document.findMany({ where: { type: 'PORTFOLIO_PHOTO' } });
+    expect(docs).toHaveLength(2);
+  });
 });
