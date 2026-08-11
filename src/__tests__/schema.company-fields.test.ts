@@ -64,4 +64,13 @@ describe('Phase 2 schema additions', () => {
     expect(found?.trustScoreEvents).toHaveLength(1);
     expect(doc.status).toBe('UPLOADED');
   });
+
+  it('allows a Document of type PORTFOLIO_PHOTO', async () => {
+    const owner = await prisma.user.create({ data: { email: 'schema-test-portfolio-photo@example.com', passwordHash: 'x' } });
+    const company = await prisma.company.create({ data: { ownerUserId: owner.id, legalName: 'Portfolio Photo Co.' } });
+    const doc = await prisma.document.create({
+      data: { companyId: company.id, type: 'PORTFOLIO_PHOTO', status: 'UPLOADED', imageBase64: 'ZmFrZQ==' },
+    });
+    expect(doc.type).toBe('PORTFOLIO_PHOTO');
+  });
 });

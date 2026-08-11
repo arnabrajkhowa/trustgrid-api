@@ -90,6 +90,7 @@ enum DocumentType {
   FINANCIAL_STATEMENT
   GST_RETURNS
   EXTRA
+  PORTFOLIO_PHOTO
 }
 
 enum DocumentStatus {
