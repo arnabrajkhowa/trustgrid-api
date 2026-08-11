@@ -78,3 +78,19 @@ projectRouter.get('/', requireAuth, async (req: Request & { userId?: string }, r
 
   res.status(200).json({ projects });
 });
+
+projectRouter.get('/:id', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const companyId = await getOwnCompanyId(req.userId);
+  if (!companyId) return res.status(404).json({ error: 'company_not_found' });
+
+  const project = await prisma.project.findFirst({
+    where: { id: req.params.id, OR: [{ buyerCompanyId: companyId }, { vendorCompanyId: companyId }] },
+    include: { buyerCompany: { select: COMPANY_SELECT }, vendorCompany: { select: COMPANY_SELECT } },
+  });
+
+  if (!project) return res.status(404).json({ error: 'not_found' });
+
+  res.status(200).json(project);
+});
