@@ -276,3 +276,49 @@ companyRouter.post('/bank/verify', requireAuth, async (req: Request & { userId?:
 
   res.status(200).json({ verified: true, bankAccountMasked: masked });
 });
+
+// Mandatory for every company: identity + financial-history documents (Step 2/3 of the
+// design wizard). IEC is mandatory only for exporters. Portfolio (Step 4) is optional and
+// intentionally excluded. This is a server-side backstop — the wizard UI already blocks
+// reaching this action before all prior steps are complete.
+const MANDATORY_DOCUMENT_TYPES: DocumentType[] = [
+  'GST',
+  'PAN',
+  'MCA',
+  'EPFO',
+  'FINANCIAL_STATEMENT',
+  'GST_RETURNS',
+];
+
+companyRouter.post('/documents/submit', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const company = await prisma.company.findFirst({
+    where: { ownerUserId: req.userId },
+    include: { documents: true },
+  });
+  if (!company) {
+    return res.status(404).json({ error: 'company_not_found' });
+  }
+
+  const mandatoryTypes: DocumentType[] = [...MANDATORY_DOCUMENT_TYPES];
+  if (company.isExporter) mandatoryTypes.push('IEC');
+
+  const uploadedTypes = new Set(
+    company.documents.filter((d) => d.status === 'UPLOADED').map((d) => d.type),
+  );
+
+  const missing: string[] = mandatoryTypes.filter((type) => !uploadedTypes.has(type));
+  if (!company.bankVerifiedAt) missing.push('BANK_VERIFICATION');
+
+  if (missing.length > 0) {
+    return res.status(400).json({ error: 'incomplete_submission', missing });
+  }
+
+  await prisma.company.update({ where: { id: company.id }, data: { verificationStatus: 'PENDING' } });
+  await scheduleVerificationDecision(company.id);
+
+  res.status(200).json({ verificationStatus: 'PENDING' });
+});
