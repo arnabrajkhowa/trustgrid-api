@@ -89,3 +89,87 @@ companyRouter.patch('/profile', requireAuth, async (req: Request & { userId?: st
 
   res.status(200).json(serializeCompany(updated));
 });
+
+async function getOwnCompanyId(userId: string): Promise<string | null> {
+  const company = await prisma.company.findFirst({ where: { ownerUserId: userId } });
+  return company?.id ?? null;
+}
+
+companyRouter.post('/directors', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const companyId = await getOwnCompanyId(req.userId);
+  if (!companyId) return res.status(404).json({ error: 'company_not_found' });
+
+  const director = await prisma.director.create({
+    data: { companyId, name: req.body.name, email: req.body.email },
+  });
+  res.status(201).json(director);
+});
+
+companyRouter.delete('/directors/:id', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const companyId = await getOwnCompanyId(req.userId);
+  const director = await prisma.director.findFirst({ where: { id: req.params.id, companyId: companyId ?? '' } });
+  if (!director) return res.status(404).json({ error: 'not_found' });
+
+  await prisma.director.delete({ where: { id: director.id } });
+  res.status(204).send();
+});
+
+companyRouter.post('/links', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const companyId = await getOwnCompanyId(req.userId);
+  if (!companyId) return res.status(404).json({ error: 'company_not_found' });
+
+  const link = await prisma.companyLink.create({ data: { companyId, url: req.body.url } });
+  res.status(201).json(link);
+});
+
+companyRouter.delete('/links/:id', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const companyId = await getOwnCompanyId(req.userId);
+  const link = await prisma.companyLink.findFirst({ where: { id: req.params.id, companyId: companyId ?? '' } });
+  if (!link) return res.status(404).json({ error: 'not_found' });
+
+  await prisma.companyLink.delete({ where: { id: link.id } });
+  res.status(204).send();
+});
+
+companyRouter.post('/portfolio-links', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const companyId = await getOwnCompanyId(req.userId);
+  if (!companyId) return res.status(404).json({ error: 'company_not_found' });
+
+  const link = await prisma.portfolioLink.create({
+    data: { companyId, label: req.body.label ?? null, url: req.body.url },
+  });
+  res.status(201).json(link);
+});
+
+companyRouter.delete('/portfolio-links/:id', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const companyId = await getOwnCompanyId(req.userId);
+  const link = await prisma.portfolioLink.findFirst({ where: { id: req.params.id, companyId: companyId ?? '' } });
+  if (!link) return res.status(404).json({ error: 'not_found' });
+
+  await prisma.portfolioLink.delete({ where: { id: link.id } });
+  res.status(204).send();
+});
