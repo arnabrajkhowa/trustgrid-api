@@ -1,7 +1,8 @@
 import { Request, Router } from 'express';
-import { Company } from '@prisma/client';
+import { Company, DocumentType } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import { requireAuth } from '../middleware/requireAuth';
+import { scheduleVerificationDecision } from '../services/verificationDecision';
 
 export const companyRouter = Router();
 
@@ -172,4 +173,58 @@ companyRouter.delete('/portfolio-links/:id', requireAuth, async (req: Request<{ 
 
   await prisma.portfolioLink.delete({ where: { id: link.id } });
   res.status(204).send();
+});
+
+companyRouter.post('/documents', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const company = await prisma.company.findFirst({ where: { ownerUserId: req.userId } });
+  if (!company) {
+    return res.status(404).json({ error: 'company_not_found' });
+  }
+
+  const { type, name, imageBase64 } = req.body as { type: string; name?: string; imageBase64: string };
+
+  if (!Object.values(DocumentType).includes(type as DocumentType)) {
+    return res.status(400).json({ error: 'invalid_document_type' });
+  }
+  const documentType = type as DocumentType;
+
+  let document;
+  if (documentType === 'EXTRA') {
+    if (!name) {
+      return res.status(400).json({ error: 'name_required_for_extra' });
+    }
+    // EXTRA always creates a new row — multiple arbitrary extra documents are allowed,
+    // unlike the single-slot-per-type replace/re-upload behavior below.
+    document = await prisma.document.create({
+      data: { companyId: company.id, type: documentType, name, status: 'UPLOADED', imageBase64 },
+    });
+  } else {
+    const existing = await prisma.document.findFirst({ where: { companyId: company.id, type: documentType } });
+    if (existing) {
+      // Re-capture (still UPLOADED) or resubmit-after-rejection (REJECTED) both replace the
+      // image and clear any rejection — a re-upload only flags the field it touches.
+      document = await prisma.document.update({
+        where: { id: existing.id },
+        data: { imageBase64, status: 'UPLOADED', rejectionReason: null },
+      });
+    } else {
+      document = await prisma.document.create({
+        data: { companyId: company.id, type: documentType, status: 'UPLOADED', imageBase64 },
+      });
+    }
+  }
+
+  if (company.verificationStatus === 'REJECTED') {
+    const stillRejected = await prisma.document.count({ where: { companyId: company.id, status: 'REJECTED' } });
+    if (stillRejected === 0) {
+      await prisma.company.update({ where: { id: company.id }, data: { verificationStatus: 'PENDING' } });
+      await scheduleVerificationDecision(company.id);
+    }
+  }
+
+  res.status(201).json(document);
 });
