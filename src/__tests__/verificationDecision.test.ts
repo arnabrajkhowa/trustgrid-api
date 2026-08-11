@@ -75,4 +75,24 @@ describe('applyVerificationDecision', () => {
     expect(rejected).toHaveLength(1);
     expect(rejected?.[0]?.rejectionReason).toBeTruthy();
   });
+
+  it('is idempotent: a second call on an already-decided company is a no-op', async () => {
+    const company = await setupSubmittedCompany('decision-idempotent@example.com');
+
+    await applyVerificationDecision(company.id, () => 0.5);
+
+    const afterFirst = await prisma.company.findUnique({ where: { id: company.id }, include: { trustScoreEvents: true } });
+    expect(afterFirst?.verificationStatus).toBe('VERIFIED');
+    const eventCountAfterFirst = afterFirst?.trustScoreEvents.length;
+    expect(eventCountAfterFirst).toBeGreaterThanOrEqual(5);
+
+    // Second call races on the same company — even with an rng that would otherwise
+    // reject, it must be a safe no-op because verificationStatus is no longer PENDING.
+    await applyVerificationDecision(company.id, () => 0.99);
+
+    const afterSecond = await prisma.company.findUnique({ where: { id: company.id }, include: { trustScoreEvents: true } });
+    expect(afterSecond?.verificationStatus).toBe('VERIFIED');
+    expect(afterSecond?.trustScoreEvents.length).toBe(eventCountAfterFirst);
+    expect(afterSecond?.trustScore).toBe(afterFirst?.trustScore);
+  });
 });

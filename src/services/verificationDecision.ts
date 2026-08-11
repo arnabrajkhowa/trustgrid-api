@@ -30,6 +30,13 @@ export async function applyVerificationDecision(companyId: string, rng: () => nu
   const company = await prisma.company.findUnique({ where: { id: companyId }, include: { documents: true, directors: true, companyLinks: true, portfolioLinks: true } });
   if (!company) return;
 
+  // Idempotency guard: only a company still awaiting a decision can have one applied.
+  // Without this, two scheduled calls racing on the same company (client retry, double
+  // -tap on submit, or a re-upload-after-rejection racing the original decision) would
+  // double-write TrustScoreEvent rows and let whichever call resolves last silently
+  // clobber the other's verificationStatus/scores.
+  if (company.verificationStatus !== 'PENDING') return;
+
   const decision = decideVerification(rng);
 
   if (!decision.approved) {
