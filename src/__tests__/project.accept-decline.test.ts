@@ -37,6 +37,15 @@ describe('Accept/decline a project request', () => {
     expect(res.status).toBe(404);
   });
 
+  it('the buyer cannot decline their own request', async () => {
+    const { project, buyerToken } = await setupProject();
+    const res = await request(app)
+      .post(`/projects/${project.id}/decline`)
+      .set('Authorization', `Bearer ${buyerToken}`)
+      .send({ reason: 'Not a fit.' });
+    expect(res.status).toBe(404);
+  });
+
   it('vendor declines with a reason, moving it to DECLINED', async () => {
     const { project, vendorToken } = await setupProject();
     const res = await request(app)
@@ -58,6 +67,17 @@ describe('Accept/decline a project request', () => {
     const { project, vendorToken } = await setupProject();
     await request(app).post(`/projects/${project.id}/accept`).set('Authorization', `Bearer ${vendorToken}`);
     const second = await request(app).post(`/projects/${project.id}/accept`).set('Authorization', `Bearer ${vendorToken}`);
+    expect(second.status).toBe(400);
+    expect(second.body.error).toBe('invalid_stage');
+  });
+
+  it('cannot decline a project that is not REQUESTED', async () => {
+    const { project, vendorToken } = await setupProject();
+    await request(app).post(`/projects/${project.id}/accept`).set('Authorization', `Bearer ${vendorToken}`);
+    const second = await request(app)
+      .post(`/projects/${project.id}/decline`)
+      .set('Authorization', `Bearer ${vendorToken}`)
+      .send({ reason: 'Changed my mind.' });
     expect(second.status).toBe(400);
     expect(second.body.error).toBe('invalid_stage');
   });
