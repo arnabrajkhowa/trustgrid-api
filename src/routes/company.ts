@@ -3,7 +3,7 @@ import { Company, DocumentType } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import { requireAuth } from '../middleware/requireAuth';
 import { scheduleVerificationDecision, PILLAR_WEIGHTS } from '../services/verificationDecision';
-import { bandForCompany } from '../services/trustScoreBands';
+import { bandForCompany, BAND_COLOR_FG } from '../services/trustScoreBands';
 
 export const companyRouter = Router();
 
@@ -371,6 +371,38 @@ companyRouter.get('/trust-score', requireAuth, async (req: Request & { userId?: 
       pct: `${Math.round(p.value ?? 0)}%`,
       value: `${Math.round(p.value ?? 0)}`,
       note: pillarNote(p.name, p.value),
+    })),
+  });
+});
+
+companyRouter.get('/trust-score/events', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const company = await prisma.company.findFirst({ where: { ownerUserId: req.userId } });
+  if (!company) return res.status(404).json({ error: 'company_not_found' });
+
+  const events = await prisma.trustScoreEvent.findMany({
+    where: { companyId: company.id },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  const { band, label } = bandForCompany({ verificationStatus: company.verificationStatus, trustScore: company.trustScore });
+  const netChange = events.reduce((sum, e) => sum + e.scoreDelta, 0);
+
+  res.status(200).json({
+    historyStats: [
+      { label: 'Total events', value: `${events.length}`, color: '#0f172a' },
+      { label: 'Net change', value: `${netChange >= 0 ? '+' : ''}${netChange.toFixed(1)}`, color: netChange >= 0 ? '#16a34a' : '#dc2626' },
+      { label: 'Current band', value: label, color: BAND_COLOR_FG[band] },
+    ],
+    trustHistory: events.map((e) => ({
+      date: e.createdAt.toISOString().slice(0, 10),
+      pillar: e.pillar,
+      event: e.event,
+      delta: `${e.scoreDelta >= 0 ? '+' : ''}${e.scoreDelta.toFixed(1)}`,
+      color: e.scoreDelta >= 0 ? '#16a34a' : '#dc2626',
     })),
   });
 });
