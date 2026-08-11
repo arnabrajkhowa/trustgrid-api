@@ -157,6 +157,25 @@ projectRouter.post('/:id/messages', requireAuth, async (req: Request<{ id: strin
   res.status(201).json(message);
 });
 
+projectRouter.post('/:id/contract', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const { agreedAmount } = req.body as { agreedAmount?: string };
+  if (!agreedAmount) return res.status(400).json({ error: 'agreed_amount_required' });
+
+  const project = await findOwnProject(req.userId, req.params.id);
+  if (!project) return res.status(404).json({ error: 'not_found' });
+  if (project.stage !== 'NEGOTIATING') return res.status(400).json({ error: 'invalid_stage' });
+
+  const updated = await prisma.project.update({
+    where: { id: project.id },
+    data: { stage: 'CONTRACT', agreedAmount },
+    include: { buyerCompany: { select: COMPANY_SELECT }, vendorCompany: { select: COMPANY_SELECT } },
+  });
+
+  res.status(200).json(updated);
+});
+
 projectRouter.post('/:id/decline', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
   if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
 
