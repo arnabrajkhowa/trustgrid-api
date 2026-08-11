@@ -11,6 +11,7 @@ describe('trust score pillar computation', () => {
     expect(computeFinancialScore({ bankVerified: true, financialDocsUploaded: 0 })).toBe(40);
     expect(computeFinancialScore({ bankVerified: true, financialDocsUploaded: 1 })).toBe(70);
     expect(computeFinancialScore({ bankVerified: true, financialDocsUploaded: 2 })).toBe(100);
+    expect(computeFinancialScore({ bankVerified: false, financialDocsUploaded: -5 })).toBe(0);
   });
 
   it('operational score reflects profile completeness across 8 equally-weighted signals', () => {

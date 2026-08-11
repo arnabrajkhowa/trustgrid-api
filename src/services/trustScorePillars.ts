@@ -5,7 +5,7 @@ export function computeIdentityScore(input: { mandatoryDocsApproved: boolean }):
 export function computeFinancialScore(input: { bankVerified: boolean; financialDocsUploaded: number }): number {
   const bankPoints = input.bankVerified ? 40 : 0;
   const docPoints = Math.min(input.financialDocsUploaded, 2) * 30;
-  return Math.min(bankPoints + docPoints, 100);
+  return Math.max(0, Math.min(bankPoints + docPoints, 100));
 }
 
 export function computeOperationalScore(input: {
