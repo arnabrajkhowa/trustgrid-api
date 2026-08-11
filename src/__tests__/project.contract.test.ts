@@ -62,4 +62,23 @@ describe('POST /projects/:id/contract', () => {
       .send({});
     expect(res.status).toBe(400);
   });
+
+  it('a company with no stake in the project cannot finalize the contract', async () => {
+    const buyerUser = await prisma.user.create({ data: { email: 'ct-buyer4@example.com', passwordHash: 'x' } });
+    const buyer = await prisma.company.create({ data: { ownerUserId: buyerUser.id, role: 'BUYER' } });
+    const vendorUser = await prisma.user.create({ data: { email: 'ct-vendor4@example.com', passwordHash: 'x' } });
+    const vendor = await prisma.company.create({ data: { ownerUserId: vendorUser.id, role: 'VENDOR' } });
+    const project = await prisma.project.create({
+      data: { buyerCompanyId: buyer.id, vendorCompanyId: vendor.id, origin: 'TARGETED', stage: 'NEGOTIATING', category: 'X', quantity: '1', budgetRange: '₹1L', timeline: '1 week' },
+    });
+    const outsiderUser = await prisma.user.create({ data: { email: 'ct-outsider@example.com', passwordHash: 'x' } });
+    await prisma.company.create({ data: { ownerUserId: outsiderUser.id, role: 'BUYER' } });
+
+    const res = await request(app)
+      .post(`/projects/${project.id}/contract`)
+      .set('Authorization', `Bearer ${signAccessToken(outsiderUser.id)}`)
+      .send({ agreedAmount: '₹1L' });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('not_found');
+  });
 });
