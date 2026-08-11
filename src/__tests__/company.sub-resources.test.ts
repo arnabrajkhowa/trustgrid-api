@@ -70,6 +70,43 @@ describe('Profile sub-resource endpoints', () => {
     expect(deleteRes.status).toBe(204);
   });
 
+  it('rejects a director with no name or email', async () => {
+    const { token } = await setup('sub-director-invalid@example.com');
+
+    const res = await request(app)
+      .post('/company/directors')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Priya Rao' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'name_and_email_required' });
+    expect(await prisma.director.count()).toBe(0);
+  });
+
+  it('rejects a company link with no url', async () => {
+    const { token } = await setup('sub-link-invalid@example.com');
+
+    const res = await request(app)
+      .post('/company/links')
+      .set('Authorization', `Bearer ${token}`)
+      .send({});
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'url_required' });
+  });
+
+  it('rejects a portfolio link with no url', async () => {
+    const { token } = await setup('sub-portfolio-invalid@example.com');
+
+    const res = await request(app)
+      .post('/company/portfolio-links')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ label: 'Case study' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'url_required' });
+  });
+
   it('returns 404 when deleting a director belonging to a different company', async () => {
     const owner = await setup('sub-owner@example.com');
     const attacker = await setup('sub-attacker@example.com');

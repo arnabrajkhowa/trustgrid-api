@@ -2,7 +2,7 @@ import { Request, Router } from 'express';
 import { Company, DocumentType } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import { requireAuth } from '../middleware/requireAuth';
-import { scheduleVerificationDecision, PILLAR_WEIGHTS } from '../services/verificationDecision';
+import { scheduleVerificationDecision, recomputeOperationalScore, PILLAR_WEIGHTS } from '../services/verificationDecision';
 import { bandForCompany } from '../services/trustScoreBands';
 
 export const companyRouter = Router();
@@ -45,7 +45,16 @@ companyRouter.get('/me', requireAuth, async (req: Request & { userId?: string },
 
   const company = await prisma.company.findFirst({
     where: { ownerUserId: req.userId },
-    include: { directors: true, companyLinks: true, documents: true, portfolioLinks: true },
+    include: {
+      directors: true,
+      companyLinks: true,
+      portfolioLinks: true,
+      // Selected explicitly (rather than `documents: true` + stripping in JS) so the
+      // multi-megabyte base64 images are never read out of Postgres for this route.
+      documents: {
+        select: { id: true, companyId: true, type: true, name: true, status: true, rejectionReason: true, createdAt: true },
+      },
+    },
   });
 
   if (!company) {
@@ -56,7 +65,7 @@ companyRouter.get('/me', requireAuth, async (req: Request & { userId?: string },
     ...serializeCompany(company),
     directors: company.directors,
     companyLinks: company.companyLinks,
-    documents: company.documents.map(({ imageBase64, ...doc }) => doc),
+    documents: company.documents,
     portfolioLinks: company.portfolioLinks,
   });
 });
@@ -75,6 +84,12 @@ companyRouter.patch('/profile', requireAuth, async (req: Request & { userId?: st
     return res.status(400).json({ error: 'legal_name_is_locked' });
   }
 
+  // secondaryCategories maps to a Postgres String[] — a non-array here is a
+  // client bug that would otherwise surface as an opaque Prisma 500.
+  if ('secondaryCategories' in req.body && !Array.isArray(req.body.secondaryCategories)) {
+    return res.status(400).json({ error: 'secondary_categories_must_be_array' });
+  }
+
   const company = await prisma.company.findFirst({ where: { ownerUserId: req.userId } });
   if (!company) {
     return res.status(404).json({ error: 'company_not_found' });
@@ -89,6 +104,10 @@ companyRouter.patch('/profile', requireAuth, async (req: Request & { userId?: st
 
   const updated = await prisma.company.update({ where: { id: company.id }, data: updates });
 
+  // Editing the profile can change Operational-pillar inputs; refresh the score
+  // without blocking the response (no-op unless the company is already VERIFIED).
+  recomputeOperationalScore(company.id).catch(console.error);
+
   res.status(200).json(serializeCompany(updated));
 });
 
@@ -102,12 +121,18 @@ companyRouter.post('/directors', requireAuth, async (req: Request & { userId?: s
     return res.status(401).json({ error: 'unauthorized' });
   }
 
+  const { name, email } = req.body as { name?: string; email?: string };
+  if (!name || !email) {
+    return res.status(400).json({ error: 'name_and_email_required' });
+  }
+
   const companyId = await getOwnCompanyId(req.userId);
   if (!companyId) return res.status(404).json({ error: 'company_not_found' });
 
   const director = await prisma.director.create({
-    data: { companyId, name: req.body.name, email: req.body.email },
+    data: { companyId, name, email },
   });
+  recomputeOperationalScore(companyId).catch(console.error);
   res.status(201).json(director);
 });
 
@@ -121,6 +146,7 @@ companyRouter.delete('/directors/:id', requireAuth, async (req: Request<{ id: st
   if (!director) return res.status(404).json({ error: 'not_found' });
 
   await prisma.director.delete({ where: { id: director.id } });
+  if (companyId) recomputeOperationalScore(companyId).catch(console.error);
   res.status(204).send();
 });
 
@@ -129,10 +155,16 @@ companyRouter.post('/links', requireAuth, async (req: Request & { userId?: strin
     return res.status(401).json({ error: 'unauthorized' });
   }
 
+  const { url } = req.body as { url?: string };
+  if (!url) {
+    return res.status(400).json({ error: 'url_required' });
+  }
+
   const companyId = await getOwnCompanyId(req.userId);
   if (!companyId) return res.status(404).json({ error: 'company_not_found' });
 
-  const link = await prisma.companyLink.create({ data: { companyId, url: req.body.url } });
+  const link = await prisma.companyLink.create({ data: { companyId, url } });
+  recomputeOperationalScore(companyId).catch(console.error);
   res.status(201).json(link);
 });
 
@@ -146,6 +178,7 @@ companyRouter.delete('/links/:id', requireAuth, async (req: Request<{ id: string
   if (!link) return res.status(404).json({ error: 'not_found' });
 
   await prisma.companyLink.delete({ where: { id: link.id } });
+  if (companyId) recomputeOperationalScore(companyId).catch(console.error);
   res.status(204).send();
 });
 
@@ -154,12 +187,18 @@ companyRouter.post('/portfolio-links', requireAuth, async (req: Request & { user
     return res.status(401).json({ error: 'unauthorized' });
   }
 
+  const { url, label } = req.body as { url?: string; label?: string };
+  if (!url) {
+    return res.status(400).json({ error: 'url_required' });
+  }
+
   const companyId = await getOwnCompanyId(req.userId);
   if (!companyId) return res.status(404).json({ error: 'company_not_found' });
 
   const link = await prisma.portfolioLink.create({
-    data: { companyId, label: req.body.label ?? null, url: req.body.url },
+    data: { companyId, label: label ?? null, url },
   });
+  recomputeOperationalScore(companyId).catch(console.error);
   res.status(201).json(link);
 });
 
@@ -173,8 +212,11 @@ companyRouter.delete('/portfolio-links/:id', requireAuth, async (req: Request<{ 
   if (!link) return res.status(404).json({ error: 'not_found' });
 
   await prisma.portfolioLink.delete({ where: { id: link.id } });
+  if (companyId) recomputeOperationalScore(companyId).catch(console.error);
   res.status(204).send();
 });
+
+const MAX_IMAGE_BASE64_LENGTH = 8_000_000;
 
 companyRouter.post('/documents', requireAuth, async (req: Request & { userId?: string }, res) => {
   if (!req.userId) {
@@ -186,10 +228,19 @@ companyRouter.post('/documents', requireAuth, async (req: Request & { userId?: s
     return res.status(404).json({ error: 'company_not_found' });
   }
 
-  const { type, name, imageBase64 } = req.body as { type: string; name?: string; imageBase64: string };
+  const { type, name, imageBase64 } = req.body as { type: string; name?: string; imageBase64?: string };
 
   if (!Object.values(DocumentType).includes(type as DocumentType)) {
     return res.status(400).json({ error: 'invalid_document_type' });
+  }
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
+    return res.status(400).json({ error: 'image_required' });
+  }
+  // Explicit per-image cap, sized to sit inside the 10mb JSON body limit. A real
+  // phone photo is 270KB-2MB base64; anything past this is a client bug or abuse,
+  // and rejecting it here keeps it from ever reaching Postgres.
+  if (imageBase64.length > MAX_IMAGE_BASE64_LENGTH) {
+    return res.status(400).json({ error: 'image_too_large' });
   }
   const documentType = type as DocumentType;
 
@@ -233,6 +284,10 @@ companyRouter.post('/documents', requireAuth, async (req: Request & { userId?: s
       await scheduleVerificationDecision(company.id);
     }
   }
+
+  // PORTFOLIO_PHOTO is an Operational-pillar input; harmless (and cheaper than
+  // branching) to refresh unconditionally after any successful upload.
+  recomputeOperationalScore(company.id).catch(console.error);
 
   res.status(201).json(document);
 });

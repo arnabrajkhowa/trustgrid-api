@@ -49,6 +49,20 @@ describe('PATCH /company/profile', () => {
     expect(res.body).toEqual({ error: 'legal_name_is_locked' });
   });
 
+  it('rejects secondaryCategories that is not an array', async () => {
+    const user = await prisma.user.create({ data: { email: 'patch-bad-categories@example.com', passwordHash: 'x' } });
+    await prisma.company.create({ data: { ownerUserId: user.id, role: 'VENDOR' } });
+    const token = signAccessToken(user.id);
+
+    const res = await request(app)
+      .patch('/company/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ secondaryCategories: 'Fabrics & Textiles' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'secondary_categories_must_be_array' });
+  });
+
   it('returns 401 without a token', async () => {
     const res = await request(app).patch('/company/profile').send({ description: 'x' });
     expect(res.status).toBe(401);

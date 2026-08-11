@@ -21,6 +21,9 @@ describe('applyVerificationDecision', () => {
   afterEach(async () => {
     await prisma.trustScoreEvent.deleteMany();
     await prisma.document.deleteMany();
+    await prisma.director.deleteMany();
+    await prisma.companyLink.deleteMany();
+    await prisma.portfolioLink.deleteMany();
     await prisma.company.deleteMany();
     await prisma.user.deleteMany();
   });
@@ -61,6 +64,21 @@ describe('applyVerificationDecision', () => {
     const pillarsCovered = new Set(updated?.trustScoreEvents.map((e) => e.pillar));
     expect(pillarsCovered.has('Track record')).toBe(true);
     expect(pillarsCovered.has('Compliance & risk')).toBe(true);
+  });
+
+  it('reaches a full Operational score of 100 when every operational signal — including a portfolio photo — is present', async () => {
+    const company = await setupSubmittedCompany('decision-operational-100@example.com');
+    await prisma.director.create({ data: { companyId: company.id, name: 'Priya Rao', email: 'priya@example.com' } });
+    await prisma.companyLink.create({ data: { companyId: company.id, url: 'https://linkedin.com/company/example' } });
+    await prisma.portfolioLink.create({ data: { companyId: company.id, url: 'https://example.com/case' } });
+    await prisma.document.create({
+      data: { companyId: company.id, type: 'PORTFOLIO_PHOTO', status: 'UPLOADED', imageBase64: 'YQ==' },
+    });
+
+    await applyVerificationDecision(company.id, () => 0.5);
+
+    const updated = await prisma.company.findUnique({ where: { id: company.id } });
+    expect(updated?.operationalScore).toBe(100);
   });
 
   it('on rejection, flags exactly one document and does not touch trust scores', async () => {

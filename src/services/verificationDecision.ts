@@ -32,21 +32,33 @@ export async function applyVerificationDecision(companyId: string, rng: () => nu
   const company = await prisma.company.findUnique({ where: { id: companyId }, include: { documents: true, directors: true, companyLinks: true, portfolioLinks: true } });
   if (!company) return;
 
-  // Idempotency guard: only a company still awaiting a decision can have one applied.
-  // Without this, two scheduled calls racing on the same company (client retry, double
-  // -tap on submit, or a re-upload-after-rejection racing the original decision) would
-  // double-write TrustScoreEvent rows and let whichever call resolves last silently
-  // clobber the other's verificationStatus/scores.
+  // Cheap pre-check: bail out early on an already-decided company so we don't do
+  // the score work for nothing. This is NOT the idempotency guard — the real
+  // guard is the conditional updateMany below, which claims the company only if
+  // it is still PENDING at write time. Two scheduled calls racing on the same
+  // company (client retry, double-tap on submit, or a re-upload-after-rejection
+  // racing the original decision) would otherwise both pass a read-then-write
+  // check and double-write TrustScoreEvent rows.
   if (company.verificationStatus !== 'PENDING') return;
 
   const decision = decideVerification(rng);
 
   if (!decision.approved) {
-    await prisma.document.updateMany({
-      where: { companyId, type: decision.rejectedDocumentType as any },
-      data: { status: 'REJECTED', rejectionReason: decision.reason },
+    // Claim first, inside the transaction: if another call already decided this
+    // company the claim matches 0 rows and we leave without flagging a document,
+    // so a lost race can never mark a document REJECTED on a VERIFIED company.
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.company.updateMany({
+        where: { id: companyId, verificationStatus: 'PENDING' },
+        data: { verificationStatus: 'REJECTED' },
+      });
+      if (claimed.count === 0) return;
+
+      await tx.document.updateMany({
+        where: { companyId, type: decision.rejectedDocumentType as any },
+        data: { status: 'REJECTED', rejectionReason: decision.reason },
+      });
     });
-    await prisma.company.update({ where: { id: companyId }, data: { verificationStatus: 'REJECTED' } });
     return;
   }
 
@@ -62,7 +74,7 @@ export async function applyVerificationDecision(companyId: string, rng: () => nu
     hasMoq: !!company.moq,
     directorCount: company.directors.length,
     companyLinkCount: company.companyLinks.length,
-    portfolioPhotoCount: 0,
+    portfolioPhotoCount: company.documents.filter((d) => d.type === 'PORTFOLIO_PHOTO').length,
     portfolioLinkCount: company.portfolioLinks.length,
   });
 
@@ -79,22 +91,65 @@ export async function applyVerificationDecision(companyId: string, rng: () => nu
     trackRecordScore * PILLAR_WEIGHTS.trackRecord +
     complianceScore * PILLAR_WEIGHTS.compliance;
 
-  await prisma.company.update({
+  // Atomic claim + event write. The conditional updateMany is the real idempotency
+  // guard: only the caller whose update actually matches a still-PENDING row gets
+  // to write the score events, so concurrent calls can't duplicate history. Both
+  // statements run in one transaction, so we can never end up with a VERIFIED
+  // company that has no event history.
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.company.updateMany({
+      where: { id: companyId, verificationStatus: 'PENDING' },
+      data: { verificationStatus: 'VERIFIED', identityScore, financialScore, operationalScore, trackRecordScore, complianceScore, trustScore },
+    });
+    if (claimed.count === 0) return;
+
+    await tx.trustScoreEvent.createMany({
+      data: [
+        { companyId, pillar: 'Identity & regulatory verification', event: 'Identity documents verified (GST, PAN, MCA, EPFO)', scoreDelta: identityScore * PILLAR_WEIGHTS.identity },
+        { companyId, pillar: 'Financial health', event: 'Financial documents and bank account verified', scoreDelta: financialScore * PILLAR_WEIGHTS.financial },
+        { companyId, pillar: 'Operational capability', event: 'Company profile completeness confirmed', scoreDelta: operationalScore * PILLAR_WEIGHTS.operational },
+        { companyId, pillar: 'Track record', event: "Pilot project 'Cotton Shirting — 2,400 units' completed, delivered on time", scoreDelta: 9.0 },
+        { companyId, pillar: 'Track record', event: 'On-time delivery streak recognized', scoreDelta: 4.5 },
+        { companyId, pillar: 'Compliance & risk', event: 'WRAP certification on file', scoreDelta: 3.0 },
+        { companyId, pillar: 'Compliance & risk', event: 'No adverse-media flags found', scoreDelta: 1.0 },
+      ],
+    });
+  });
+}
+
+// Recompute just the Operational pillar (and the resulting trust score) after a
+// vendor edits a freely-editable profile input. Only VERIFIED companies have a
+// meaningful score to refresh — everyone else gets their first score at approval
+// time. Deliberately idempotent and side-effect-free beyond this one company's
+// scores, so callers can fire-and-forget it without the transactional treatment
+// applyVerificationDecision needs: a lost or repeated run just means a briefly
+// stale score, never lost data or duplicated history.
+export async function recomputeOperationalScore(companyId: string): Promise<void> {
+  const company = await prisma.company.findUnique({
     where: { id: companyId },
-    data: { verificationStatus: 'VERIFIED', identityScore, financialScore, operationalScore, trackRecordScore, complianceScore, trustScore },
+    include: { directors: true, companyLinks: true, portfolioLinks: true, documents: true },
+  });
+  if (!company || company.verificationStatus !== 'VERIFIED') return;
+
+  const operationalScore = computeOperationalScore({
+    hasDescription: !!company.description,
+    hasWebsiteUrl: !!company.websiteUrl,
+    hasProductionCapacity: !!company.productionCapacity,
+    hasMoq: !!company.moq,
+    directorCount: company.directors.length,
+    companyLinkCount: company.companyLinks.length,
+    portfolioPhotoCount: company.documents.filter((d) => d.type === 'PORTFOLIO_PHOTO').length,
+    portfolioLinkCount: company.portfolioLinks.length,
   });
 
-  await prisma.trustScoreEvent.createMany({
-    data: [
-      { companyId, pillar: 'Identity & regulatory verification', event: 'Identity documents verified (GST, PAN, MCA, EPFO)', scoreDelta: identityScore * PILLAR_WEIGHTS.identity },
-      { companyId, pillar: 'Financial health', event: 'Financial documents and bank account verified', scoreDelta: financialScore * PILLAR_WEIGHTS.financial },
-      { companyId, pillar: 'Operational capability', event: 'Company profile completeness confirmed', scoreDelta: operationalScore * PILLAR_WEIGHTS.operational },
-      { companyId, pillar: 'Track record', event: "Pilot project 'Cotton Shirting — 2,400 units' completed, delivered on time", scoreDelta: 9.0 },
-      { companyId, pillar: 'Track record', event: 'On-time delivery streak recognized', scoreDelta: 4.5 },
-      { companyId, pillar: 'Compliance & risk', event: 'WRAP certification on file', scoreDelta: 3.0 },
-      { companyId, pillar: 'Compliance & risk', event: 'No adverse-media flags found', scoreDelta: 1.0 },
-    ],
-  });
+  const trustScore =
+    (company.identityScore ?? 0) * PILLAR_WEIGHTS.identity +
+    (company.financialScore ?? 0) * PILLAR_WEIGHTS.financial +
+    operationalScore * PILLAR_WEIGHTS.operational +
+    (company.trackRecordScore ?? 0) * PILLAR_WEIGHTS.trackRecord +
+    (company.complianceScore ?? 0) * PILLAR_WEIGHTS.compliance;
+
+  await prisma.company.update({ where: { id: companyId }, data: { operationalScore, trustScore } });
 }
 
 export async function scheduleVerificationDecision(companyId: string): Promise<void> {

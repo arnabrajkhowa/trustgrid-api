@@ -64,6 +64,8 @@ model Company {
   documents          Document[]
   portfolioLinks     PortfolioLink[]
   trustScoreEvents   TrustScoreEvent[]
+
+  @@index([ownerUserId])
 }
 
 model Director {
@@ -72,6 +74,8 @@ model Director {
   company   Company @relation(fields: [companyId], references: [id])
   name      String
   email     String
+
+  @@index([companyId])
 }
 
 model CompanyLink {
@@ -79,6 +83,8 @@ model CompanyLink {
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
   url       String
+
+  @@index([companyId])
 }
 
 enum DocumentType {
@@ -108,6 +114,10 @@ model Document {
   rejectionReason  String?
   imageBase64      String
   createdAt        DateTime       @default(now())
+
+  @@index([companyId])
+  // Supports the single-slot find-by-type lookup in POST /company/documents.
+  @@index([companyId, type])
 }
 
 model PortfolioLink {
@@ -116,6 +126,8 @@ model PortfolioLink {
   company   Company @relation(fields: [companyId], references: [id])
   label     String?
   url       String
+
+  @@index([companyId])
 }
 
 model TrustScoreEvent {
@@ -126,6 +138,8 @@ model TrustScoreEvent {
   event      String
   scoreDelta Float
   createdAt  DateTime @default(now())
+
+  @@index([companyId])
 }
 
 model RegistrationDraft {

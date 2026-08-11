@@ -18,6 +18,10 @@ async function uploadMandatoryDocs(companyId: string, includeIec: boolean) {
 
 describe('POST /company/documents/submit', () => {
   afterEach(async () => {
+    // First: a verification-decision timer scheduled by one of these tests can fire
+    // during teardown and insert TrustScoreEvent rows, which would then block the
+    // company delete on its FK.
+    await prisma.trustScoreEvent.deleteMany();
     await prisma.document.deleteMany();
     await prisma.company.deleteMany();
     await prisma.user.deleteMany();
