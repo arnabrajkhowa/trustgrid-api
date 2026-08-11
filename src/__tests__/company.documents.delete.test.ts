@@ -40,4 +40,23 @@ describe('DELETE /company/documents/:id', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'cannot_delete_mandatory_document' });
   });
+
+  it('returns 404 when deleting an EXTRA document belonging to a different company', async () => {
+    const owner = await setup('doc-delete-owner@example.com');
+    const attacker = await setup('doc-delete-attacker@example.com');
+
+    const doc = await prisma.document.create({
+      data: { companyId: owner.company.id, type: 'EXTRA', name: 'Owner Cert', status: 'UPLOADED', imageBase64: 'YQ==' },
+    });
+
+    const res = await request(app)
+      .delete(`/company/documents/${doc.id}`)
+      .set('Authorization', `Bearer ${attacker.token}`);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'not_found' });
+
+    const stillExists = await prisma.document.findUnique({ where: { id: doc.id } });
+    expect(stillExists).not.toBeNull();
+  });
 });
