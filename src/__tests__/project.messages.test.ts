@@ -64,4 +64,40 @@ describe('Negotiation messages', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('invalid_stage');
   });
+
+  it('a company with no stake in the project cannot send a message', async () => {
+    const { project } = await setupNegotiating();
+    const outsiderUser = await prisma.user.create({ data: { email: 'msg-outsider@example.com', passwordHash: 'x' } });
+    await prisma.company.create({ data: { ownerUserId: outsiderUser.id, role: 'BUYER' } });
+    const res = await request(app)
+      .post(`/projects/${project.id}/messages`)
+      .set('Authorization', `Bearer ${signAccessToken(outsiderUser.id)}`)
+      .send({ body: 'hello' });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('not_found');
+  });
+
+  it('a company with no stake in the project cannot read the thread', async () => {
+    const { project } = await setupNegotiating();
+    const outsiderUser = await prisma.user.create({ data: { email: 'msg-outsider2@example.com', passwordHash: 'x' } });
+    await prisma.company.create({ data: { ownerUserId: outsiderUser.id, role: 'BUYER' } });
+    const res = await request(app)
+      .get(`/projects/${project.id}/messages`)
+      .set('Authorization', `Bearer ${signAccessToken(outsiderUser.id)}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('not_found');
+  });
+
+  it('the thread stays readable after the project moves past NEGOTIATING', async () => {
+    const { project, buyerToken, vendorToken } = await setupNegotiating();
+    await request(app)
+      .post(`/projects/${project.id}/messages`)
+      .set('Authorization', `Bearer ${vendorToken}`)
+      .send({ body: 'Deal.', amount: '₹8.2L' });
+    await prisma.project.update({ where: { id: project.id }, data: { stage: 'CONTRACT' } });
+
+    const res = await request(app).get(`/projects/${project.id}/messages`).set('Authorization', `Bearer ${buyerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.messages).toHaveLength(1);
+  });
 });
