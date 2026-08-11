@@ -117,6 +117,46 @@ projectRouter.post('/:id/accept', requireAuth, async (req: Request<{ id: string 
   res.status(200).json(updated);
 });
 
+async function findOwnProject(userId: string, projectId: string) {
+  const companyId = await getOwnCompanyId(userId);
+  if (!companyId) return null;
+  return prisma.project.findFirst({
+    where: { id: projectId, OR: [{ buyerCompanyId: companyId }, { vendorCompanyId: companyId }] },
+  });
+}
+
+projectRouter.get('/:id/messages', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const project = await findOwnProject(req.userId, req.params.id);
+  if (!project) return res.status(404).json({ error: 'not_found' });
+
+  const messages = await prisma.projectMessage.findMany({
+    where: { projectId: project.id },
+    orderBy: { createdAt: 'asc' },
+  });
+
+  res.status(200).json({ messages });
+});
+
+projectRouter.post('/:id/messages', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const { body, amount } = req.body as { body?: string; amount?: string };
+  if (!body) return res.status(400).json({ error: 'body_required' });
+
+  const companyId = await getOwnCompanyId(req.userId);
+  const project = await findOwnProject(req.userId, req.params.id);
+  if (!project || !companyId) return res.status(404).json({ error: 'not_found' });
+  if (project.stage !== 'NEGOTIATING') return res.status(400).json({ error: 'invalid_stage' });
+
+  const message = await prisma.projectMessage.create({
+    data: { projectId: project.id, senderCompanyId: companyId, body, isOffer: !!amount, amount: amount ?? null },
+  });
+
+  res.status(201).json(message);
+});
+
 projectRouter.post('/:id/decline', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
   if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
 
