@@ -124,7 +124,17 @@ authRouter.post('/register/role', async (req, res) => {
   await prisma.company.update({ where: { id: company.id }, data: { role } });
   await prisma.registrationDraft.delete({ where: { userId } });
 
-  res.status(200).json({ companyId: company.id, status: 'complete' });
+  // Registration is complete, so the client needs a real session: every screen it
+  // reaches next hits requireAuth, and the short-lived registration token is not
+  // an access token. Same shape as POST /auth/login, plus the registration result,
+  // so the client can store it exactly as it stores a login response.
+  res.status(200).json({
+    companyId: company.id,
+    status: 'complete',
+    accessToken: signAccessToken(userId),
+    refreshToken: signRefreshToken(userId),
+    userId,
+  });
 });
 
 authRouter.get('/register/resume', async (req, res) => {

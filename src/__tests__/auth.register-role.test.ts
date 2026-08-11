@@ -34,13 +34,41 @@ describe('POST /auth/register/role', () => {
       .send({ role: 'VENDOR' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ companyId: expect.any(String), status: 'complete' });
+    expect(res.body).toEqual({
+      companyId: expect.any(String),
+      status: 'complete',
+      accessToken: expect.any(String),
+      refreshToken: expect.any(String),
+      userId,
+    });
 
     const company = await prisma.company.findFirst({ where: { ownerUserId: userId } });
     expect(company?.role).toBe('VENDOR');
 
     const draft = await prisma.registrationDraft.findUnique({ where: { userId } });
     expect(draft).toBeNull();
+  });
+
+  it('issues a usable session so the client can immediately call an authenticated route', async () => {
+    const { userId, registrationToken } = await startAndVerify('role-session@example.com');
+
+    const res = await request(app)
+      .post('/auth/register/role')
+      .set('Authorization', `Bearer ${registrationToken}`)
+      .send({ role: 'VENDOR' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.accessToken.length).toBeGreaterThan(0);
+    expect(res.body.refreshToken.length).toBeGreaterThan(0);
+    expect(res.body.userId).toBe(userId);
+
+    const meRes = await request(app)
+      .get('/company/me')
+      .set('Authorization', `Bearer ${res.body.accessToken}`);
+
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.id).toBe(res.body.companyId);
+    expect(meRes.body.role).toBe('VENDOR');
   });
 
   it('rejects role selection with no Authorization header at all, even with the correct userId in the body', async () => {
@@ -194,7 +222,13 @@ describe('resume-to-role path (GET /auth/register/resume + POST /auth/register/r
       .send({ role: 'VENDOR' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ companyId: expect.any(String), status: 'complete' });
+    expect(res.body).toEqual({
+      companyId: expect.any(String),
+      status: 'complete',
+      accessToken: expect.any(String),
+      refreshToken: expect.any(String),
+      userId,
+    });
 
     const company = await prisma.company.findFirst({ where: { ownerUserId: userId } });
     expect(company?.role).toBe('VENDOR');
