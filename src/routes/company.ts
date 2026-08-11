@@ -228,3 +228,17 @@ companyRouter.post('/documents', requireAuth, async (req: Request & { userId?: s
 
   res.status(201).json(document);
 });
+
+companyRouter.delete('/documents/:id', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const companyId = await getOwnCompanyId(req.userId);
+  const doc = await prisma.document.findFirst({ where: { id: req.params.id, companyId: companyId ?? '' } });
+  if (!doc) return res.status(404).json({ error: 'not_found' });
+  if (doc.type !== 'EXTRA') return res.status(400).json({ error: 'cannot_delete_mandatory_document' });
+
+  await prisma.document.delete({ where: { id: doc.id } });
+  res.status(204).send();
+});
