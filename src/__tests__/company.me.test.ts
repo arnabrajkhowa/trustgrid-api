@@ -6,7 +6,12 @@ import { signAccessToken } from '../utils/tokens';
 async function createVerifiedUser(email: string) {
   const user = await prisma.user.create({ data: { email, passwordHash: 'x' } });
   const company = await prisma.company.create({
-    data: { ownerUserId: user.id, legalNameDraft: 'Draft Co', role: 'VENDOR' },
+    data: {
+      ownerUserId: user.id,
+      legalNameDraft: 'Draft Co',
+      role: 'VENDOR',
+      secondaryCategories: ['Textiles', 'Apparel'],
+    },
   });
   return { user, company };
 }
@@ -41,6 +46,7 @@ describe('GET /company/me', () => {
     expect(res.body.directors).toHaveLength(1);
     expect(res.body.documents).toHaveLength(1);
     expect(res.body.documents[0]).not.toHaveProperty('imageBase64');
+    expect(res.body.secondaryCategories).toEqual(['Textiles', 'Apparel']);
   });
 
   it('returns 401 without a token', async () => {
