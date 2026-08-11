@@ -26,6 +26,9 @@ enum CompanyRole {
 
 enum VerificationStatus {
   UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
 }
 
 model Company {
@@ -33,14 +36,95 @@ model Company {
   ownerUserId        String
   owner              User                @relation(fields: [ownerUserId], references: [id])
   legalNameDraft     String?
+  legalName          String?
+  isExporter         Boolean             @default(false)
   description        String?
+  size               String?
+  websiteUrl         String?
+  productionCapacity String?
+  moq                String?
+  secondaryCategories String[]           @default([])
+  annualRevenue      String?
+  bankAccountMasked  String?
+  bankVerifiedAt     DateTime?
   role               CompanyRole?
   primaryCategory    String?
   location           String?
   verificationStatus VerificationStatus  @default(UNVERIFIED)
   trustScore         Float?
+  identityScore      Float?
+  financialScore     Float?
+  operationalScore   Float?
+  trackRecordScore   Float?
+  complianceScore    Float?
   isSeedListing      Boolean             @default(false)
   createdAt          DateTime            @default(now())
+  directors          Director[]
+  companyLinks       CompanyLink[]
+  documents          Document[]
+  portfolioLinks     PortfolioLink[]
+  trustScoreEvents   TrustScoreEvent[]
+}
+
+model Director {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id])
+  name      String
+  email     String
+}
+
+model CompanyLink {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id])
+  url       String
+}
+
+enum DocumentType {
+  GST
+  PAN
+  MCA
+  EPFO
+  IEC
+  FINANCIAL_STATEMENT
+  GST_RETURNS
+  EXTRA
+}
+
+enum DocumentStatus {
+  UPLOADED
+  REJECTED
+}
+
+model Document {
+  id               String         @id @default(uuid())
+  companyId        String
+  company          Company        @relation(fields: [companyId], references: [id])
+  type             DocumentType
+  name             String?
+  status           DocumentStatus @default(UPLOADED)
+  rejectionReason  String?
+  imageBase64      String
+  createdAt        DateTime       @default(now())
+}
+
+model PortfolioLink {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id])
+  label     String?
+  url       String
+}
+
+model TrustScoreEvent {
+  id         String   @id @default(uuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id])
+  pillar     String
+  event      String
+  scoreDelta Float
+  createdAt  DateTime @default(now())
 }
 
 model RegistrationDraft {
