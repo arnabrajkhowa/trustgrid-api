@@ -47,3 +47,58 @@ companyRouter.get('/me', requireAuth, async (req: Request & { userId?: string },
     portfolioLinks: company.portfolioLinks,
   });
 });
+
+const EDITABLE_FIELDS = [
+  'legalNameDraft', 'description', 'websiteUrl', 'productionCapacity', 'moq',
+  'location', 'primaryCategory', 'secondaryCategories', 'isExporter', 'size', 'annualRevenue',
+] as const;
+
+companyRouter.patch('/profile', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  if ('legalName' in req.body) {
+    return res.status(400).json({ error: 'legal_name_is_locked' });
+  }
+
+  const company = await prisma.company.findFirst({ where: { ownerUserId: req.userId } });
+  if (!company) {
+    return res.status(404).json({ error: 'company_not_found' });
+  }
+
+  const updates: Record<string, unknown> = {};
+  for (const field of EDITABLE_FIELDS) {
+    if (field in req.body) {
+      updates[field] = req.body[field];
+    }
+  }
+
+  const updated = await prisma.company.update({ where: { id: company.id }, data: updates });
+
+  res.status(200).json({
+    id: updated.id,
+    legalName: updated.legalName,
+    legalNameDraft: updated.legalNameDraft,
+    isExporter: updated.isExporter,
+    description: updated.description,
+    size: updated.size,
+    websiteUrl: updated.websiteUrl,
+    productionCapacity: updated.productionCapacity,
+    moq: updated.moq,
+    location: updated.location,
+    primaryCategory: updated.primaryCategory,
+    secondaryCategories: updated.secondaryCategories,
+    role: updated.role,
+    annualRevenue: updated.annualRevenue,
+    bankAccountMasked: updated.bankAccountMasked,
+    bankVerifiedAt: updated.bankVerifiedAt,
+    verificationStatus: updated.verificationStatus,
+    trustScore: updated.trustScore,
+    identityScore: updated.identityScore,
+    financialScore: updated.financialScore,
+    operationalScore: updated.operationalScore,
+    trackRecordScore: updated.trackRecordScore,
+    complianceScore: updated.complianceScore,
+  });
+});
