@@ -242,3 +242,37 @@ companyRouter.delete('/documents/:id', requireAuth, async (req: Request<{ id: st
   await prisma.document.delete({ where: { id: doc.id } });
   res.status(204).send();
 });
+
+// Real, public Indian IFSC format: 4 letters (bank code), a literal '0', then 6 alphanumeric
+// characters (branch code). No real bank penny-drop exists yet — this validates input shape
+// only; the actual verification integration is Phase 6.
+const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const ACCOUNT_NUMBER_PATTERN = /^\d{6,20}$/;
+
+companyRouter.post('/bank/verify', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const { accountNumber, ifsc } = req.body as { accountNumber?: string; ifsc?: string };
+
+  if (!ifsc || !IFSC_PATTERN.test(ifsc)) {
+    return res.status(400).json({ verified: false, error: 'invalid_ifsc' });
+  }
+  if (!accountNumber || !ACCOUNT_NUMBER_PATTERN.test(accountNumber)) {
+    return res.status(400).json({ verified: false, error: 'invalid_account_number' });
+  }
+
+  const company = await prisma.company.findFirst({ where: { ownerUserId: req.userId } });
+  if (!company) {
+    return res.status(404).json({ error: 'company_not_found' });
+  }
+
+  const masked = '•'.repeat(accountNumber.length - 4) + accountNumber.slice(-4);
+  await prisma.company.update({
+    where: { id: company.id },
+    data: { bankVerifiedAt: new Date(), bankAccountMasked: masked },
+  });
+
+  res.status(200).json({ verified: true, bankAccountMasked: masked });
+});
