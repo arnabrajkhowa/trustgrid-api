@@ -1,24 +1,15 @@
 import { Request, Router } from 'express';
+import { Company } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import { requireAuth } from '../middleware/requireAuth';
 
 export const companyRouter = Router();
 
-companyRouter.get('/me', requireAuth, async (req: Request & { userId?: string }, res) => {
-  if (!req.userId) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
-
-  const company = await prisma.company.findFirst({
-    where: { ownerUserId: req.userId },
-    include: { directors: true, companyLinks: true, documents: true, portfolioLinks: true },
-  });
-
-  if (!company) {
-    return res.status(404).json({ error: 'company_not_found' });
-  }
-
-  res.status(200).json({
+// Single source of truth for the company scalar fields exposed to clients.
+// Both GET /me and PATCH /profile must go through this so the allow-list
+// only ever needs to be maintained in one place.
+function serializeCompany(company: Company) {
+  return {
     id: company.id,
     legalName: company.legalName,
     legalNameDraft: company.legalNameDraft,
@@ -42,6 +33,25 @@ companyRouter.get('/me', requireAuth, async (req: Request & { userId?: string },
     operationalScore: company.operationalScore,
     trackRecordScore: company.trackRecordScore,
     complianceScore: company.complianceScore,
+  };
+}
+
+companyRouter.get('/me', requireAuth, async (req: Request & { userId?: string }, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+
+  const company = await prisma.company.findFirst({
+    where: { ownerUserId: req.userId },
+    include: { directors: true, companyLinks: true, documents: true, portfolioLinks: true },
+  });
+
+  if (!company) {
+    return res.status(404).json({ error: 'company_not_found' });
+  }
+
+  res.status(200).json({
+    ...serializeCompany(company),
     directors: company.directors,
     companyLinks: company.companyLinks,
     documents: company.documents.map(({ imageBase64, ...doc }) => doc),
@@ -77,29 +87,5 @@ companyRouter.patch('/profile', requireAuth, async (req: Request & { userId?: st
 
   const updated = await prisma.company.update({ where: { id: company.id }, data: updates });
 
-  res.status(200).json({
-    id: updated.id,
-    legalName: updated.legalName,
-    legalNameDraft: updated.legalNameDraft,
-    isExporter: updated.isExporter,
-    description: updated.description,
-    size: updated.size,
-    websiteUrl: updated.websiteUrl,
-    productionCapacity: updated.productionCapacity,
-    moq: updated.moq,
-    location: updated.location,
-    primaryCategory: updated.primaryCategory,
-    secondaryCategories: updated.secondaryCategories,
-    role: updated.role,
-    annualRevenue: updated.annualRevenue,
-    bankAccountMasked: updated.bankAccountMasked,
-    bankVerifiedAt: updated.bankVerifiedAt,
-    verificationStatus: updated.verificationStatus,
-    trustScore: updated.trustScore,
-    identityScore: updated.identityScore,
-    financialScore: updated.financialScore,
-    operationalScore: updated.operationalScore,
-    trackRecordScore: updated.trackRecordScore,
-    complianceScore: updated.complianceScore,
-  });
+  res.status(200).json(serializeCompany(updated));
 });
