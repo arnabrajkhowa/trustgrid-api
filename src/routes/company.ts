@@ -3,7 +3,7 @@ import { Company, DocumentType } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import { requireAuth } from '../middleware/requireAuth';
 import { scheduleVerificationDecision, PILLAR_WEIGHTS } from '../services/verificationDecision';
-import { bandForCompany, BAND_COLOR_FG } from '../services/trustScoreBands';
+import { bandForCompany } from '../services/trustScoreBands';
 
 export const companyRouter = Router();
 
@@ -388,14 +388,14 @@ companyRouter.get('/trust-score/events', requireAuth, async (req: Request & { us
     orderBy: { createdAt: 'desc' },
   });
 
-  const { band, label } = bandForCompany({ verificationStatus: company.verificationStatus, trustScore: company.trustScore });
+  const { label, fg } = bandForCompany({ verificationStatus: company.verificationStatus, trustScore: company.trustScore });
   const netChange = events.reduce((sum, e) => sum + e.scoreDelta, 0);
 
   res.status(200).json({
     historyStats: [
       { label: 'Total events', value: `${events.length}`, color: '#0f172a' },
       { label: 'Net change', value: `${netChange >= 0 ? '+' : ''}${netChange.toFixed(1)}`, color: netChange >= 0 ? '#16a34a' : '#dc2626' },
-      { label: 'Current band', value: label, color: BAND_COLOR_FG[band] },
+      { label: 'Current band', value: label, color: fg },
     ],
     trustHistory: events.map((e) => ({
       date: e.createdAt.toISOString().slice(0, 10),

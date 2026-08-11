@@ -10,7 +10,7 @@ const BAND_LABELS = {
   platinum: 'Platinum', gold: 'Gold', silver: 'Silver', bronze: 'Bronze', unrated: 'Unrated/New',
 } as const;
 
-export type Band = keyof typeof BAND_COLOR;
+type Band = keyof typeof BAND_COLOR;
 
 export function bandForCompany(input: { verificationStatus: string; trustScore: number | null }) {
   let band: Band = 'unrated';
@@ -22,8 +22,3 @@ export function bandForCompany(input: { verificationStatus: string; trustScore: 
   }
   return { band, label: BAND_LABELS[band], ...BAND_COLOR[band] };
 }
-
-export const BAND_COLOR_FG: Record<Band, string> = {
-  platinum: BAND_COLOR.platinum.fg, gold: BAND_COLOR.gold.fg, silver: BAND_COLOR.silver.fg,
-  bronze: BAND_COLOR.bronze.fg, unrated: BAND_COLOR.unrated.fg,
-};
