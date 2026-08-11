@@ -47,4 +47,13 @@ describe('Save/unsave vendor', () => {
     const del = await request(app).delete(`/marketplace/${vendor.id}/save`).set('Authorization', `Bearer ${token}`);
     expect(del.status).toBe(204);
   });
+
+  it('rejects saving a nonexistent/unverified vendor id with 404', async () => {
+    const { token } = await setup();
+    const res = await request(app)
+      .post('/marketplace/00000000-0000-0000-0000-000000000000/save')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(404);
+    expect(await prisma.savedVendor.count()).toBe(0);
+  });
 });

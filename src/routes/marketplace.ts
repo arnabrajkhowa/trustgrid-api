@@ -86,6 +86,11 @@ marketplaceRouter.post('/:id/save', requireAuth, async (req: Request<{ id: strin
   const buyerCompanyId = await getOwnCompanyId(req.userId);
   if (!buyerCompanyId) return res.status(404).json({ error: 'company_not_found' });
 
+  const vendor = await prisma.company.findFirst({
+    where: { id: req.params.id, OR: [{ isSeedListing: true }, { verificationStatus: 'VERIFIED' }] },
+  });
+  if (!vendor) return res.status(404).json({ error: 'not_found' });
+
   await prisma.savedVendor.upsert({
     where: { buyerCompanyId_vendorCompanyId: { buyerCompanyId, vendorCompanyId: req.params.id } },
     create: { buyerCompanyId, vendorCompanyId: req.params.id },
