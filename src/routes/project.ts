@@ -94,3 +94,44 @@ projectRouter.get('/:id', requireAuth, async (req: Request<{ id: string }> & { u
 
   res.status(200).json(project);
 });
+
+async function findOwnVendorProject(userId: string, projectId: string) {
+  const companyId = await getOwnCompanyId(userId);
+  if (!companyId) return null;
+  return prisma.project.findFirst({ where: { id: projectId, vendorCompanyId: companyId } });
+}
+
+projectRouter.post('/:id/accept', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const project = await findOwnVendorProject(req.userId, req.params.id);
+  if (!project) return res.status(404).json({ error: 'not_found' });
+  if (project.stage !== 'REQUESTED') return res.status(400).json({ error: 'invalid_stage' });
+
+  const updated = await prisma.project.update({
+    where: { id: project.id },
+    data: { stage: 'NEGOTIATING' },
+    include: { buyerCompany: { select: COMPANY_SELECT }, vendorCompany: { select: COMPANY_SELECT } },
+  });
+
+  res.status(200).json(updated);
+});
+
+projectRouter.post('/:id/decline', requireAuth, async (req: Request<{ id: string }> & { userId?: string }, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'unauthorized' });
+
+  const { reason } = req.body as { reason?: string };
+  if (!reason) return res.status(400).json({ error: 'reason_required' });
+
+  const project = await findOwnVendorProject(req.userId, req.params.id);
+  if (!project) return res.status(404).json({ error: 'not_found' });
+  if (project.stage !== 'REQUESTED') return res.status(400).json({ error: 'invalid_stage' });
+
+  const updated = await prisma.project.update({
+    where: { id: project.id },
+    data: { stage: 'DECLINED', declineReason: reason },
+    include: { buyerCompany: { select: COMPANY_SELECT }, vendorCompany: { select: COMPANY_SELECT } },
+  });
+
+  res.status(200).json(updated);
+});
