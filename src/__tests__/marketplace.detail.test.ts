@@ -34,8 +34,13 @@ describe('GET /marketplace/:id', () => {
       legalNameDraft: 'Detail Test Vendor',
       primaryCategory: "Men's Wear",
       location: 'Tiruppur, Tamil Nadu',
+      moq: null,
       trustScore: 91,
       verifiedBadge: true,
+      band: 'unrated',
+      bandLabel: 'Unrated/New',
+      bandBg: 'rgba(100,116,139,.15)',
+      bandFg: '#64748b',
       description: 'A vendor for testing detail views.',
     });
   });
